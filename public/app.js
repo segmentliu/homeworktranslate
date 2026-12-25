@@ -148,8 +148,24 @@ function openSettings() {
   $('#set-bot-client-secret').placeholder = s.hasBotSecret ? '已保存（留空不修改）' : '未配置';
   $('#set-bot-enabled').checked = Boolean(s.dingtalkBotEnabled);
   refreshBotStatus();
+  loadPromptEditor();
   $('#set-test-result').className = 'test-result hidden';
   openModal('modal-settings');
+}
+
+let loadedPrompt = '';
+async function loadPromptEditor() {
+  const box = $('#set-prompt');
+  try {
+    const r = await api('/api/prompt');
+    loadedPrompt = r.content || '';
+    box.value = loadedPrompt;
+    box.placeholder = r.custom ? '已自定义（data\\prompt.md）' : '当前为内置默认提示词';
+  } catch (e) {
+    loadedPrompt = '';
+    box.value = '';
+    box.placeholder = '提示词加载失败：' + e.message;
+  }
 }
 
 async function refreshBotStatus() {
@@ -211,6 +227,11 @@ async function saveSettings() {
     const payload = { ...v };
     if (!payload.apiKey) delete payload.apiKey;
     state.settings = await api('/api/settings', { method: 'PUT', body: payload });
+    // 提示词有改动时单独保存（空内容 = 恢复内置默认）
+    const promptText = $('#set-prompt').value;
+    if (promptText !== loadedPrompt) {
+      await api('/api/prompt', { method: 'PUT', body: { content: promptText } });
+    }
     refreshAiBanner();
     closeModal('modal-settings');
     showToast('设置已保存');

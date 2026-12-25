@@ -1,0 +1,33 @@
+{
+  "name": "task-sheet-pdf",
+  "version": "1.0.0",
+  "description": "一年级任务单版式生成：把结构化作业数据渲染成全篇注音、学科分组、可打印的 A4 任务单 PDF。",
+  "author": {
+    "name": "segmentliu"
+  },
+  "keywords": [
+    "task-sheet",
+    "pdf",
+    "pinyin",
+    "homework"
+  ],
+  "interface": {
+    "displayName": "任务单版式生成",
+    "shortDescription": "把作业结构化数据渲染成全篇注音、可打印的 A4 任务单 PDF。",
+    "longDescription": "根据结构化作业数据（tasks/images JSON）产出符合既定版式的 A4 任务单：清单纯文字（按学科分组、一页最多两个学科）、全篇逐字注音、每图独占一页附页、页码与锚点句一一对应。附 Python 渲染脚本 render.py，AI 只做版式决策，排版由脚本确定性完成。",
+    "developerName": "segmentliu",
+    "category": "Productivity"
+  },
+  "i18n": {
+    "display_name": {
+      "en": "Task Sheet PDF",
+      "zh-cn": "任务单版式生成"
+    },
+    "description": {
+      "en": "Render structured homework data into a pinyin-annotated, printable A4 task sheet PDF.",
+      "zh-cn": "把作业结构化数据渲染成全篇注音、可打印的 A4 任务单 PDF。"
+    }
+  },
+  "logo": "./assets/icon-logo.svg",
+  "composerIcon": "./assets/icon-logo.svg"
+}

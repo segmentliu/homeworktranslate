@@ -1,10 +1,14 @@
 # 一年级语文任务单工具
 
-把老师发在钉钉群里的图文作业，转成一年级孩子能**自己看懂、可打印**的任务单 PDF：全篇注音、大字、勾选框、黑白打印友好。
+把老师发在钉钉群里的图文作业，转成一年级孩子能**自己看懂、可打印**的任务单 PDF，**减少家长口述次数和培养孩子自主学习能力**：全篇注音、大字、勾选框、黑白打印友好。
 
 - 面向家庭自用，运行在本机，数据不出本地
-- 零前端框架（原生 HTML/JS）+ 零后端框架（Node.js `http` 模块）
+- 零前端框架（原生 HTML/JS）+ 零后端框架（Python 标准库 `http.server`）
 - 打印使用本机 Edge/Chrome 无头模式
+
+## 动机
+
+家里小孩现在上一年级，每天的作业需要家长口述题目、全程陪同才能完成，孩子很难自己把控作业节奏，自主安排和独立完成的能力培养得比较慢。因此做了这个小工具，把"口述 + 陪同"这部分尽量交给程序，让孩子能自己按步骤完成作业，家长只在需要时介入，慢慢把自主把控的能力练起来。
 
 ## 功能一览
 
@@ -15,96 +19,96 @@
 - 生成后原文保留不清空，方便改字重生成
 
 ### AI：先规划后执行
-- 第 1 轮 AI 只做拆解与判定：任务拆分（含子项）、逐图枚举决策（image_role / print_decision / 绑定任务与覆盖项范围 / source_quote 引文防幻觉 / 孩子能执行的图注）
-- 页面由本地模板确定性渲染，第 2 轮导出不再调 AI
+- 第 1 轮 AI 只做拆解与判定：任务拆分（含子项）、**学科识别（chinese/math/unknown）**、逐图枚举决策（image_role / print_decision / 绑定任务与覆盖项范围 / source_quote 引文防幻觉 / 孩子能执行的图注）
+- **提示词外置**：`data\prompt.md` 为当前生效提示词，缺省内置 `server/default-prompt.md`；设置页可直接编辑，保存即生效
+- 页面由本地模板确定性渲染，导出不再调 AI；模型偶发返回空结果自动重试一次
 - 忠实性规则校验（rulecheck）：数字、遍数、页码、单元、书名、方法动词（贴/书空/盖住拼音…）必须出现在孩子版文字里，缺失则在弹窗中提示
 - AI 改写自检约束：不确定项只允许"原文没写 / 原文矛盾"，禁止把明确内容变成疑问
 
 ### 清单页版式
-- **两列作业卡片**，每个作业一个边框，黑签「第1个作业」+ 说明上下排版
+- **按学科分组**：语文、数学各成一组（黑底学科标题），一页纸最多排两个学科，更多学科自动分页
+- 单学科时不显示学科标题；组内**两列作业卡片**，每个作业一个边框，黑签「第1个作业」+ 说明上下排版
 - 作业内子项编号「第1项 / 第2项」，勾选框勾在项上
 - 作业级图片锚点：指令式短句「翻开第 2、3 页 看图片」；纸质已发的图显示「已发纸质版，不用翻页」
-- 页眉右上角：姓名、每完成一项涂一颗星（☆×8）、爸爸妈妈签字
-- 全篇注音（pinyin.js，逐字标调）；每页右下角印页码
-- 任务特别多时字号 18→17→16pt 自动降级，保证清单单页
+- 页眉右上角：姓名、每完成一项涂一颗星（每页清单 ☆×8）、爸爸妈妈签字
+- 全篇注音（pypinyin，逐字标调）；每页右下角印页码
+- 任务特别多时字号 18→17→16pt 自动降级
 
 ### 附页（每张图独占一页）
 - 每张要打印的图按原始比例放大到整页，图注保留
 - 页首标头反向标注：「第X个作业 第Y项的图片」（跨项合并为「第1~3项」）
-- 清单锚点页码与附页页码一一对应
+- 清单锚点页码与附页页码一一对应（附页从最后一个清单页之后接着编号）
 
 ### 导出弹窗（家长审批）
 - 「需要处理的任务」修正区：忠实性缺失/待确认项可直接改正文、✓ 划掉已确认项
 - 图片决策表：每张图 **打（附页）/ 不打（纸质已发）** 开关、图注编辑、覆盖项范围手改
-- 「应用修改并重新导出」保存 + 重校验 + 重出 PDF，第 2 轮不调 AI
+- 「应用修改并重新导出」保存 + 重校验 + 重出 PDF，不调 AI
 
 ### 其他
 - 家庭访问码鉴权；历史任务单（打开/复制/删除）；PDF 在线预览与下载
 - 弹窗只能通过弹窗内按钮关闭，防误触丢内容
 - **钉钉机器人（Stream 模式）**：手机钉钉里把作业消息转发给机器人 → 自动生成 PDF → 回传钉钉群/私聊；支持 richText 图文混排、图片 downloadCode 下载；可跑在家电脑（0 元）或云端（见 [`docs/钉钉机器人与云端部署.md`](docs/钉钉机器人与云端部署.md)，含 Dockerfile）
-
-### 其他目录文件
-- `Dockerfile`：云端部署镜像（Linux Chromium + Noto CJK 中文字体）
+- **版式复现 Skill**：`.trae/skills/task-sheet-pdf/`（SKILL.md + 自包含 Python 渲染脚本），任何 AI 会话加载后按同一版式产出任务单
+- **可安装分发包**（`dist/`）：
+  - `task-sheet-pdf-plugin-1.0.0.zip` —— TRAE 插件包（`.trae-plugin/plugin.json` + `skills/`），解压安装后其他 AI 会话即可使用该 skill
+  - `task-sheet-pdf-skill-1.0.0.zip` —— 通用 Agent Skill 包（`task-sheet-pdf/SKILL.md + scripts/`），解压到任意支持 SKILL.md 约定的 AI 工具的 skills 目录
+  - 插件源码在 `plugin/`；修改 `.trae/skills/task-sheet-pdf/` 后需同步到 `plugin/skills/` 再重新打包
 
 ## 目录结构
 
 ```
 task-sheet/
-├── server/
-│   ├── index.js          # 路由与接口（jobs/settings/fetch-image/clipboard）
+├── server/                # Python 服务
+│   ├── __main__.py        # 入口（python server\__main__.py）
+│   ├── app.py             # 路由与接口（jobs/settings/prompt/fetch-image/clipboard/bot）
+│   ├── default-prompt.md  # 内置排版决策提示词（data\prompt.md 可覆盖）
 │   └── lib/
-│       ├── ai.js         # 多模态 AI 调用、提示词、返回规范化（枚举决策表）
-│       ├── template.js   # 清单页 + 附页 HTML 模板（两列作业框/注音/页码）
-│       ├── pdf.js        # Edge 无头打印、页数预算、字号降级、警告收集
-│       ├── rulecheck.js  # 忠实性校验（关键词必须保留）
-│       ├── pinyin.js     # 全篇注音
-│       ├── bindimages.js # [图片n] 占位与任务的位置绑定兜底
-│       ├── clipboard.ps1 # PowerShell 直读系统剪贴板（文字/HTML/位图/文件）
-│       └── store.js      # data/ 目录存储（jobs/settings/uploads）
-├── public/               # 前端（index.html / app.js / styles.css）
-├── test/                 # fixtures + run-tests.js
-├── launcher/Launcher.cs  # 一键启动器源码（编译为 exe）
-├── build-release.ps1     # 打包脚本
-├── docs/使用说明.md       # 面向家长的中文使用说明
-└── data/                 # 运行数据（开发环境；打包版在 release 下）
-    └── settings.json     # 模型配置（baseUrl/model/apiKey/childName）
+│       ├── ai.py          # 多模态 AI 调用、外置提示词加载、返回规范化
+│       ├── template.py    # 清单页（学科分组）+ 附页 HTML 模板
+│       ├── pdf.py         # Edge 无头打印、页数预算、字号降级、警告收集
+│       ├── rulecheck.py   # 忠实性校验（关键词必须保留）
+│       ├── pinyin.py      # 全篇注音（pypinyin）
+│       ├── bindimages.py  # [图片n] 占位与任务的位置绑定兜底
+│       ├── dingtalk_bot.py# 钉钉机器人（Stream 模式 WebSocket 实现）
+│       ├── clipboard.ps1  # PowerShell 直读系统剪贴板（文字/HTML/位图/文件）
+│       └── store.py       # data/ 目录存储（jobs/settings/uploads）
+├── public/                # 前端（index.html / app.js / styles.css，原生 JS）
+├── test/run_tests.py      # 自动化测试（46 项）
+├── .trae/skills/task-sheet-pdf/  # 版式复现 skill（SKILL.md + render.py）
+├── docs/使用说明.md        # 面向家长的中文使用说明
+├── docs/钉钉机器人与云端部署.md
+├── docs/云端部署清单.md
+├── requirements.txt       # Python 依赖（pypinyin/Pillow/websocket-client/pypdf）
+├── Dockerfile             # 云端部署镜像（python:3.12-slim + Chromium + Noto CJK）
+└── data/                  # 运行数据
+    ├── settings.json      # 模型配置（baseUrl/model/apiKey/childName/钉钉凭证）
+    └── prompt.md          # （可选）自定义排版决策提示词
 ```
 
 ## 运行
 
-### 开发环境
+### 本机运行（推荐用便携 Python，免安装）
+
+仓库自带便携运行时：`.tools/python/`（Python 3.12 + 依赖已装好）。
 
 ```
-start.cmd            # 或：node server\index.js
+start.cmd            # 或：.tools\python\python.exe server\__main__.py
 # 打开 http://localhost:3123
 ```
 
-依赖：`npm install`；打印需要本机装有 Edge 或 Chrome。
-
-### 打包发布
-
-```
-powershell -NoProfile -ExecutionPolicy Bypass -File build-release.ps1
-# 产物：release\任务单工具\
-#   任务单工具.exe   双击 = 静默启动服务 + 自动打开默认浏览器
-#   停止工具.bat     结束后台服务
-```
-
-- 打包会把 `release\任务单工具\data\`（API Key、任务单、图片）先备份再恢复，**重复打包不丢配置**
-- 打包前自动停止正在运行的打包版服务
-- 首次使用：页面右上角「设置」填模型 Base URL / 模型名 / API Key，并设置家庭访问码
+用系统 Python 也可以：`pip install -r requirements.txt` 后 `python server\__main__.py`。打印需要本机装有 Edge 或 Chrome。
 
 ### 配置
 
-`data\settings.json` 即配置文件，页面设置弹窗是它的编辑器；直接改文件**保存即生效**（每次请求重新读盘），无需重启。
+`data\settings.json` 即配置文件，页面设置弹窗是它的编辑器；直接改文件**保存即生效**，无需重启。排版提示词在设置页文本框编辑（存到 `data\prompt.md`，清空保存=恢复默认）。
 
 ## 测试
 
 ```
-node test\run-tests.js
+.tools\python\python.exe test\run_tests.py
 ```
 
-71 项：全篇注音、忠实性校验、AI 返回解析（防幻觉引文/枚举决策）、mock 模型 + 真实服务接口 + 真实 Edge 打印 PDF 的端到端（含防盗链回退、纸质已发锚点、覆盖项范围、页码）。
+46 项：全篇注音、忠实性校验、AI 归一化（防幻觉引文/枚举决策/subject 兜底）、学科分组与页码、锚点句三句式、附页标头、图片位置绑定。
 
 ## 使用说明
 

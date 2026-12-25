@@ -20,17 +20,15 @@ New-Item -ItemType Directory -Force -Path $rel | Out-Null
 Write-Host '[2/5] 复制服务端、前端与依赖...'
 Copy-Item -Recurse -Force (Join-Path $root 'server') (Join-Path $rel 'server')
 Copy-Item -Recurse -Force (Join-Path $root 'public') (Join-Path $rel 'public')
-Copy-Item -Recurse -Force (Join-Path $root 'node_modules') (Join-Path $rel 'node_modules')
-Copy-Item -Force (Join-Path $root 'package.json') (Join-Path $rel 'package.json')
+Copy-Item -Force (Join-Path $root 'requirements.txt') (Join-Path $rel 'requirements.txt')
 
-Write-Host '[3/5] 复制便携 Node...'
-$nodeCandidates = @(
-  (Join-Path $root '..\.tools\node\node.exe'),
-  (Join-Path $root '.tools\node\node.exe')
-) | Where-Object { Test-Path $_ }
-if (-not $nodeCandidates) { throw '未找到便携 node.exe（.tools\node\node.exe）' }
-New-Item -ItemType Directory -Force -Path (Join-Path $rel 'node') | Out-Null
-Copy-Item -Force @($nodeCandidates)[0] (Join-Path $rel 'node\node.exe')
+Write-Host '[3/5] 复制便携 Python（含依赖）...'
+$pyCandidates = @(
+  (Join-Path $root '.tools\python'),
+  (Join-Path $root '..\.tools\python')
+) | Where-Object { Test-Path (Join-Path $_ 'python.exe') }
+if (-not $pyCandidates) { throw '未找到便携 Python（.tools\python\python.exe）' }
+Copy-Item -Recurse -Force @($pyCandidates)[0] (Join-Path $rel 'python')
 
 Write-Host '[4/5] 编译启动器、写停止脚本...'
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"

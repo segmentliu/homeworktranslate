@@ -19,18 +19,18 @@ class Launcher
 
         if (!IsHealthy(url))
         {
-            string nodeExe = System.IO.Path.Combine(baseDir, "node", "node.exe");
-            string serverJs = System.IO.Path.Combine(baseDir, "server", "index.js");
-            if (!System.IO.File.Exists(nodeExe) || !System.IO.File.Exists(serverJs))
+            string pyExe = System.IO.Path.Combine(baseDir, "python", "python.exe");
+            string serverMain = System.IO.Path.Combine(baseDir, "server", "__main__.py");
+            if (!System.IO.File.Exists(pyExe) || !System.IO.File.Exists(serverMain))
             {
-                Alert("缺少 node\\node.exe 或 server\\index.js，请完整拷贝整个工具文件夹。");
+                Alert("缺少 python\\python.exe 或 server\\__main__.py，请完整拷贝整个工具文件夹。");
                 return 1;
             }
 
             var psi = new ProcessStartInfo
             {
-                FileName = "\"" + nodeExe + "\"",
-                Arguments = "\"server\\index.js\"",
+                FileName = "\"" + pyExe + "\"",
+                Arguments = "\"server\\__main__.py\"",
                 WorkingDirectory = baseDir,
                 UseShellExecute = false,
                 CreateNoWindow = true,
