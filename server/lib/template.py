@@ -131,6 +131,23 @@ def build_task_card(task, idx, ctx):
     )
 
 
+def _layout_rows(tasks):
+    """按内容宽度贪心分行：每行 1~3 张卡，行内卡片等分整页宽。
+    返回 [[task,...], ...]"""
+    PAGE_W = 40.0  # 页面可用宽度的字符当量：超过则换行；半页可容 ~19 当量、三分之一可容 ~13
+    rows, cur, cur_w = [], [], 0.0
+    for t in tasks:
+        w = _est_width_units(t)
+        if cur and (len(cur) >= 3 or cur_w + w > PAGE_W):
+            rows.append(cur)
+            cur, cur_w = [], 0.0
+        cur.append(t)
+        cur_w += w
+    if cur:
+        rows.append(cur)
+    return rows
+
+
 def _est_width_units(task):
     """估算任务卡内容宽度（字符当量），用于两列按内容比例瓜分页宽"""
     def w(s):
@@ -166,7 +183,8 @@ def build_css():
   .subj-head { margin-bottom: 2.2mm; }
   .subj-label { display: inline-block; background: #111; color: #fff; border-radius: 1.5mm; padding: .5mm 3mm; font-weight: 800; line-height: 1.4; letter-spacing: .05em; }
   .subj-label .tok .py { font-size: .55em; }
-  .tasks { display: grid; gap: 0 4.2mm; align-items: start; }
+  .tasks { display: block; }
+  .task-row { display: grid; gap: 0 4.2mm; align-items: start; }
   .task { border: 2px solid #111; border-radius: 3mm; padding: 2.6mm 3.4mm 2.4mm; margin: 0 0 4.2mm; break-inside: avoid; background: #fff; }
   .task-head { display: block; }
   .t-label { display: inline-block; background: #111; color: #fff; border-radius: 1.5mm; padding: .35mm 2.2mm; font-weight: 800; line-height: 1.35; white-space: nowrap; margin-bottom: 1.4mm; }
@@ -266,21 +284,17 @@ def render_sheet_html(job, image_data, options=None):
     for pi, page in enumerate(pages):
         groups_html = []
         for g in page['groups']:
-            cards = ''.join(build_task_card(t, tasks.index(t), ctx) for t in g['tasks'])
             subj_html = '' if single_subject else \
                 '<div class="subj-head"><span class="subj-label">%s</span></div>' % annotate(g['label'])
-            # 两列按内容比例瓜分整页宽：列宽 fr = 列内最宽任务卡的内容宽度估算；
-            # 组内只有一个任务时不占满整页，收缩到内容宽
-            ts = g['tasks']
-            if len(ts) >= 2:
-                w1 = max(_est_width_units(t) for t in ts[0::2])
-                w2 = max(_est_width_units(t) for t in ts[1::2])
-                w1, w2 = max(w1, 6.0), max(w2, 6.0)
-                cols_style = ' style="grid-template-columns:%.2ffr %.2ffr"' % (w1, w2)
-            else:
-                cols_style = ' style="grid-template-columns:fit-content(100%)"'
-            groups_html.append('<div class="subject-group">%s<main class="tasks"%s>%s</main></div>'
-                               % (subj_html, cols_style, cards))
+            # 行式布局：按内容宽度贪心分行（每行 1~3 张），行内卡片等分整页宽
+            row_html = []
+            for row in _layout_rows(g['tasks']):
+                cards = ''.join(build_task_card(t, tasks.index(t), ctx) for t in row)
+                n = len(row)
+                row_html.append('<div class="task-row" style="grid-template-columns:repeat(%d,1fr)">%s</div>'
+                                % (n, cards))
+            groups_html.append('<div class="subject-group">%s<main class="tasks">%s</main></div>'
+                               % (subj_html, ''.join(row_html)))
         pages_html.append(
             '<div class="list-page">%s%s<div class="page-no">%s</div></div>' % (
                 sheet_head_html(), ''.join(groups_html), annotate('第 %d 页' % (pi + 1))))

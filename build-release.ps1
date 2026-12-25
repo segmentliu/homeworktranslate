@@ -9,7 +9,7 @@ $backupRoot = Join-Path $root '.data-backups'
 Write-Host '[0/5] 停止正在运行的服务（如有）...'
 $listeners = (netstat -ano | Select-String ':3123.*LISTENING') -replace '.*\s(\d+)\s*$', '$1'
 foreach ($p in $listeners) { taskkill /PID $p /F 2>&1 | Out-Null }
-Get-Process 任务单工具 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process TaskSheet, 任务单工具 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 if ($listeners) { Start-Sleep -Seconds 1 }
 
 Write-Host '[1/5] 备份用户数据（API Key、任务单）...'
