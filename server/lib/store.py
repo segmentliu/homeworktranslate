@@ -36,6 +36,7 @@ DEFAULT_SETTINGS = {
     'dingtalkClientId': '',
     'dingtalkClientSecret': '',
     'dingtalkBotEnabled': False,
+    'debugLog': True,
 }
 
 
@@ -72,6 +73,7 @@ def public_settings():
         'dingtalkClientId': s.get('dingtalkClientId') or '',
         'hasBotSecret': bool(s.get('dingtalkClientSecret')),
         'dingtalkBotEnabled': bool(s.get('dingtalkBotEnabled')),
+        'debugLog': bool(s.get('debugLog')),
     }
 
 

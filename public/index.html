@@ -36,6 +36,8 @@
         <div class="lbl-row">
           <span class="lbl">老师原文</span>
           <span class="lbl-actions">
+            <button type="button" id="btn-rewrite" class="btn small">AI 整理层级</button>
+            <button type="button" id="btn-undo-rewrite" class="btn small" hidden>还原原文</button>
             <button type="button" id="btn-pick-images" class="btn small">＋ 选择图片</button>
             <button type="button" id="btn-read-clipboard" class="btn small">读取剪贴板（含图片）</button>
           </span>
@@ -120,6 +122,7 @@
         <label class="field"><span>钉钉应用 Client Secret（AppSecret）</span><input id="set-bot-client-secret" type="password" autocomplete="off" placeholder="未配置"></label>
         <label class="field check"><input id="set-bot-enabled" type="checkbox"><span>启动机器人（需要上面两项已配置）</span></label>
         <div id="bot-status" class="bot-status"></div>
+        <label class="field check"><input id="set-debug-log" type="checkbox"><span>记录 AI 调试日志（大模型的输入输出，写入 logs\ai.log）</span></label>
         <label class="field"><span>排版决策提示词（大模型系统提示词，保存到 data\prompt.md；改回默认清空全部内容保存）</span><textarea id="set-prompt" rows="8" spellcheck="false"></textarea></label>
         <div id="set-test-result" class="test-result hidden"></div>
       </div>

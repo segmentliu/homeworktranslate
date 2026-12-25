@@ -14,6 +14,8 @@ import urllib.request
 from PIL import Image, ImageOps
 from pypdf import PdfReader
 
+from lib.errors import PDFError
+
 from lib import store
 from lib.store import clamp01
 from lib.template import render_sheet_html, list_page_count
@@ -148,16 +150,16 @@ def print_html_to_pdf(browser, html_file, pdf_file):
         proc = subprocess.Popen([browser] + args, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.PIPE, creationflags=flags)
     except OSError as e:
-        raise RuntimeError('无法启动浏览器生成 PDF：%s' % e)
+        raise PDFError('无法启动浏览器生成 PDF：%s' % e)
     try:
         _, stderr = proc.communicate(timeout=60)
     except subprocess.TimeoutExpired:
         proc.kill()
-        raise RuntimeError('生成 PDF 超时，请重试。')
+        raise PDFError('生成 PDF 超时，请重试。')
     stderr_text = (stderr or b'').decode('utf-8', errors='replace')[-300:]
     if os.path.exists(pdf_file) and os.path.getsize(pdf_file) > 500:
         return
-    raise RuntimeError('PDF 生成失败（退出码 %s）%s' % (proc.returncode, ('：' + stderr_text) if stderr_text else ''))
+    raise PDFError('PDF 生成失败（退出码 %s）%s' % (proc.returncode, ('：' + stderr_text) if stderr_text else ''))
 
 
 def count_pdf_pages(pdf_file):

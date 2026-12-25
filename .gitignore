@@ -6,6 +6,7 @@ test/tmp-data/
 
 # 本地数据（含 API Key、钉钉 Secret、生成的 PDF，切勿上传）
 data/
+logs/
 release/
 
 # 本地工具链（便携 Node）

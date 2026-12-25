@@ -4,11 +4,14 @@
 与 Node 版 ai.js 逻辑一致，另按新提示词支持 task.subject 字段。"""
 
 import json
+import time
 import os
 import re
 import urllib.error
 import urllib.request
 
+from lib import logs
+from lib.errors import AIError
 from lib.store import data_dir
 
 ICONS = ['read', 'write', 'recite', 'dictation', 'preview', 'reading', 'stick', 'parent']
@@ -18,14 +21,6 @@ SUBJECTS = ['chinese', 'math', 'unknown']
 
 DEFAULT_PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'default-prompt.md')
 _prompt_cache = {'mtime': None, 'content': ''}
-
-
-class AIError(Exception):
-    def __init__(self, message, code='AI_ERROR', detail=''):
-        super().__init__(message)
-        self.code = code
-        self.detail = detail
-        self.status = 502
 
 
 def str_field(v, max_len=400):
@@ -54,6 +49,49 @@ def load_system_prompt():
             _prompt_cache['content'] = f.read()
         _prompt_cache['mtime'] = mtime
     return _prompt_cache['content']
+
+
+DEFAULT_REWRITE_PROMPT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'default-rewrite-prompt.md')
+_rewrite_prompt_cache = {'mtime': None, 'content': ''}
+
+
+def load_rewrite_prompt():
+    """改写提示词外置：data/rewrite-prompt.md 优先，缺省用 server/default-rewrite-prompt.md"""
+    path = os.path.join(data_dir(), 'rewrite-prompt.md')
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        path = DEFAULT_REWRITE_PROMPT_PATH
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            return ''
+    if _rewrite_prompt_cache['mtime'] != mtime:
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            _rewrite_prompt_cache['content'] = f.read()
+        _rewrite_prompt_cache['mtime'] = mtime
+    return _rewrite_prompt_cache['content']
+
+
+def rewrite_text(settings, text):
+    """AI 改写原文：只做层级整理（编号任务+缩进子项+备注节），输出纯文本供人工确认。
+    与生成流程分离：改写结果必须经人工确认才进入生成。"""
+    src = str_field(text, 8000)
+    if not src:
+        raise AIError('没有可改写的内容')
+    payload = {
+        'model': settings.get('model'),
+        'temperature': 0,
+        'messages': [
+            {'role': 'system', 'content': load_rewrite_prompt()},
+            {'role': 'user', 'content': src},
+        ],
+    }
+    result = post_chat(settings, payload, 120000)
+    out = str_field(result['content'], 12000)
+    if not out:
+        raise AIError('模型没有返回改写内容，请重试。')
+    return out
 
 
 def clamp_crop(crop):
@@ -97,6 +135,10 @@ def post_chat(settings, payload, timeout_ms=120000):
         raise AIError('还没有配置模型接口地址（Base URL）', 'NO_AI_CONFIG')
     if not settings.get('apiKey'):
         raise AIError('还没有配置模型 API Key，请先到“设置”里填写。', 'NO_AI_CONFIG')
+    kind = '拆解' if '排版决策器' in str((payload.get('messages') or [{}])[0].get('content', '')) else \
+           '改写' if '整理助手' in str((payload.get('messages') or [{}])[0].get('content', '')) else '连通测试'
+    logs.log_ai(kind, payload=payload)
+    t0 = time.time()
     url = base_url + '/chat/completions'
     body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     req = urllib.request.Request(url, data=body, method='POST', headers={
@@ -110,23 +152,29 @@ def post_chat(settings, payload, timeout_ms=120000):
     except urllib.error.HTTPError as e:
         raw_text = e.read().decode('utf-8', errors='replace')
         status = e.code
+        logs.log_ai(kind, elapsed=time.time() - t0, error='HTTP %s %s' % (status, raw_text[:200]))
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         msg = getattr(e, 'reason', None) or str(e)
+        logs.log_ai(kind, elapsed=time.time() - t0, error='网络错误 %s' % msg)
         raise AIError('无法连接模型接口：%s' % msg, 'AI_NETWORK', str(e))
     try:
         data = json.loads(raw_text)
     except ValueError:
+        logs.log_ai(kind, elapsed=time.time() - t0, error='返回无法解析 ' + raw_text[:200])
         raise AIError('模型接口返回了无法解析的内容（HTTP %s）' % status, 'AI_BAD_RESPONSE', raw_text[:800])
     if status >= 400:
         msg = (data.get('error') or {}).get('message') if isinstance(data, dict) else None
         msg = msg or (data.get('message') if isinstance(data, dict) else None) or raw_text[:300]
+        logs.log_ai(kind, elapsed=time.time() - t0, error='HTTP %s %s' % (status, msg))
         raise AIError('模型接口报错（HTTP %s）：%s' % (status, msg), 'AI_HTTP', raw_text[:800])
     message = (data.get('choices') or [{}])[0].get('message') or {}
     content = message.get('content')
     if isinstance(content, list):
         content = ''.join(p if isinstance(p, str) else (p.get('text') or '') for p in content)
     if not isinstance(content, str) or not content.strip():
+        logs.log_ai(kind, elapsed=time.time() - t0, error='空响应 ' + raw_text[:200])
         raise AIError('模型没有返回内容，请重试或更换模型。', 'AI_EMPTY', raw_text[:800])
+    logs.log_ai(kind, content=content, usage=data.get('usage'), elapsed=time.time() - t0)
     return {'content': content, 'usage': data.get('usage')}
 
 
@@ -260,13 +308,20 @@ def normalize_ai_result(raw, image_ids, raw_text=''):
         if not (t.get('instruction') or t.get('originalText') or t.get('title') or t.get('steps')):
             continue
         instruction = str_field(t.get('instruction') or t.get('title') or t.get('originalText'), 240)
+        steps = dedupe_steps(normalize_steps(t.get('steps')), instruction)
+        # 布局权重：模型输出 layout（full/half）；缺省时兜底推导——有子项或文字长用 full
+        layout = t.get('layout') if t.get('layout') in ('full', 'half') else None
+        if layout is None:
+            text_len = len(instruction) + sum(len(s) for s in steps)
+            layout = 'half' if not steps and text_len <= 16 else 'full'
         tasks.append({
             'id': 't%d' % (len(tasks) + 1),
             'subject': t.get('subject') if t.get('subject') in SUBJECTS else 'unknown',
             'category': str_field(t.get('category'), 24),
             'icon': t.get('icon') if t.get('icon') in ICONS else 'read',
+            'layout': layout,
             'instruction': instruction,
-            'steps': dedupe_steps(normalize_steps(t.get('steps')), instruction),
+            'steps': steps,
             'materials': str_field(t.get('materials'), 160),
             'criteria': str_field(t.get('criteria'), 240),
             'needParent': str_field(t.get('needParent'), 120),
@@ -315,10 +370,20 @@ def normalize_ai_result(raw, image_ids, raw_text=''):
             'reason': str_field(b.get('reason'), 200),
         })
     raw_pending = [str_field(x, 200) for x in (raw.get('pending') or []) if str_field(x, 200)] if isinstance(raw.get('pending'), list) else []
+    # notes = 校内安排/家长备注（新字段）；兼容旧字段 parentNotes；learned+notes 合并去重
+    notes_raw = raw.get('notes') if isinstance(raw.get('notes'), list) else (raw.get('parentNotes') or [])
+    notes = [str_field(x, 300) for x in notes_raw if str_field(x, 300)] if isinstance(notes_raw, list) else []
+    learned = [str_field(x, 300) for x in (raw.get('learned') or []) if str_field(x, 300)] if isinstance(raw.get('learned'), list) else []
+    merged, seen = [], set()
+    for x in learned + notes:
+        if x not in seen:
+            seen.add(x)
+            merged.append(x)
     return {
-        'learned': [str_field(x, 300) for x in (raw.get('learned') or []) if str_field(x, 300)] if isinstance(raw.get('learned'), list) else [],
+        'learned': learned,
         'tasks': tasks,
-        'parentNotes': [str_field(x, 300) for x in (raw.get('parentNotes') or []) if str_field(x, 300)] if isinstance(raw.get('parentNotes'), list) else [],
+        # 兼容旧结构：notes 与 learned 合并去重进 parentNotes（页面底部备注区统一展示）
+        'parentNotes': merged,
         'pending': merge_pending_into_uncertain(raw_pending, tasks),
         'images': bindings,
     }

@@ -147,6 +147,7 @@ function openSettings() {
   $('#set-bot-client-secret').value = '';
   $('#set-bot-client-secret').placeholder = s.hasBotSecret ? '已保存（留空不修改）' : '未配置';
   $('#set-bot-enabled').checked = Boolean(s.dingtalkBotEnabled);
+  $('#set-debug-log').checked = s.debugLog !== false;
   refreshBotStatus();
   loadPromptEditor();
   $('#set-test-result').className = 'test-result hidden';
@@ -194,6 +195,7 @@ function settingsFormValues() {
     childName: $('#set-child-name').value.trim(),
     dingtalkClientId: $('#set-bot-client-id').value.trim(),
     dingtalkBotEnabled: $('#set-bot-enabled').checked,
+    debugLog: $('#set-debug-log').checked,
   };
   const secret = $('#set-bot-client-secret').value.trim();
   if (secret) v.dingtalkClientSecret = secret;
@@ -437,6 +439,53 @@ async function insertClipboardContent(rawText, imageDataUrls, startCaret) {
     imgIdx++;
   }
   return caret;
+}
+
+// AI 整理层级：只改文本段落，图片节点保留（移到末尾），支持"还原原文"
+let rewriteBackupHtml = '';
+
+async function rewriteEditorText() {
+  const btn = $('#btn-rewrite');
+  if (btn && btn.disabled) return;
+  const ed = $('#input-editor');
+  const rawText = (ed.innerText || '').trim();
+  if (!rawText) {
+    showToast('请先把老师发的作业内容粘贴到文本框', 'error');
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'AI 整理中…'; }
+  try {
+    const r = await api('/api/rewrite', { method: 'POST', body: { text: rawText } });
+    const out = String(r.text || '').trim();
+    if (!out) throw new Error('模型没有返回整理结果');
+    if (!rewriteBackupHtml) rewriteBackupHtml = ed.innerHTML;
+    // 保留图片容器（.editor-img 携带 data-ed-id，移动整个容器，样式与图片数据关联不变）
+    const imgWraps = [...ed.querySelectorAll('.editor-img')];
+    ed.innerHTML = '';
+    out.split('\n').forEach(line => {
+      const div = document.createElement('div');
+      div.textContent = line;
+      ed.appendChild(div);
+    });
+    imgWraps.forEach(w => ed.appendChild(w));
+    const undoBtn = $('#btn-undo-rewrite');
+    if (undoBtn) undoBtn.hidden = false;
+    showToast('已按层级整理，请检查修改后点“生成孩子版草稿”');
+  } catch (e) {
+    showToast(e.message || 'AI 整理失败', 'error', 5000);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'AI 整理层级'; }
+  }
+}
+
+function undoRewrite() {
+  const ed = $('#input-editor');
+  if (!rewriteBackupHtml) return;
+  ed.innerHTML = rewriteBackupHtml;
+  rewriteBackupHtml = '';
+  const undoBtn = $('#btn-undo-rewrite');
+  if (undoBtn) undoBtn.hidden = true;
+  showToast('已还原原文');
 }
 
 async function readClipboardIntoEditor() {
@@ -1559,6 +1608,8 @@ function bindEvents() {
     }
   });
   $('#btn-read-clipboard').addEventListener('click', readClipboardIntoEditor);
+  $('#btn-rewrite').addEventListener('click', rewriteEditorText);
+  $('#btn-undo-rewrite').addEventListener('click', undoRewrite);
   $('#btn-pick-images').addEventListener('click', () => $('#input-image-files').click());
   $('#input-image-files').addEventListener('change', async e => {
     const files = Array.from(e.target.files || []);

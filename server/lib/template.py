@@ -98,12 +98,19 @@ def build_task_card(task, idx, ctx):
 
     steps_html = ''
     if steps:
-        rows = ''.join(
+        items = [
             '<div class="step"><span class="step-box" aria-hidden="true"></span>'
             '<span class="step-no">%s</span><span class="step-text">%s</span></div>'
             % (annotate('第%d项' % (i + 1)), annotate(s))
-            for i, s in enumerate(steps))
-        steps_html = '<div class="steps">%s</div>' % rows
+            for i, s in enumerate(steps)]
+        # 条目多（≥5）时内部双列：左列放前一半，右列放后一半，长卡高度减半
+        if len(items) >= 5:
+            half = (len(items) + 1) // 2
+            steps_html = ('<div class="steps two-col">'
+                          '<div class="step-col">%s</div><div class="step-col">%s</div></div>'
+                          % (''.join(items[:half]), ''.join(items[half:])))
+        else:
+            steps_html = '<div class="steps">%s</div>' % ''.join(items)
 
     # 作业级图片定位锚点：直接说翻到第几页看图；纸质已发的图不打附页
     pages = sorted({ctx['material_page_by_id'][im['id']]
@@ -129,23 +136,6 @@ def build_task_card(task, idx, ctx):
         steps_html,
         anchor_html,
     )
-
-
-def _layout_rows(tasks):
-    """按内容宽度贪心分行：每行 1~3 张卡，行内卡片等分整页宽。
-    返回 [[task,...], ...]"""
-    PAGE_W = 40.0  # 页面可用宽度的字符当量：超过则换行；半页可容 ~19 当量、三分之一可容 ~13
-    rows, cur, cur_w = [], [], 0.0
-    for t in tasks:
-        w = _est_width_units(t)
-        if cur and (len(cur) >= 3 or cur_w + w > PAGE_W):
-            rows.append(cur)
-            cur, cur_w = [], 0.0
-        cur.append(t)
-        cur_w += w
-    if cur:
-        rows.append(cur)
-    return rows
 
 
 def _est_width_units(task):
@@ -176,7 +166,7 @@ def build_css():
   .sheet-head { display: flex; align-items: baseline; gap: 3mm; border-bottom: 3px solid #111; padding-bottom: 1.2mm; margin-bottom: 2mm; }
   .sheet-title { font-size: 1.25em; font-weight: 800; letter-spacing: .02em; line-height: 1.1; white-space: nowrap; }
   .name-line { display: inline-flex; align-items: baseline; gap: 1mm; font-size: .75em; font-weight: 700; white-space: nowrap; }
-  .name-blank { display: inline-block; min-width: 24mm; border-bottom: 1.5px solid #111; text-align: center; line-height: 1.1; padding: 0 1mm; font-family: "Microsoft YaHei", sans-serif; font-weight: 600; font-size: .9em; }
+  .name-blank { display: inline-block; min-width: 24mm; border-bottom: 1.5px solid #111; text-align: center; line-height: 1.35; padding: 0 1mm; font-family: "Microsoft YaHei", sans-serif; font-weight: 600; }
   .date-line { font-size: .75em; font-weight: 700; white-space: nowrap; }
   .sign-line { margin-left: auto; font-size: .75em; font-weight: 700; white-space: nowrap; font-family: "KaiTi", "Microsoft YaHei", sans-serif; }
   .subject-group { margin-bottom: 4.2mm; }
@@ -184,7 +174,14 @@ def build_css():
   .subj-label { display: inline-block; background: #111; color: #fff; border-radius: 1.5mm; padding: .5mm 3mm; font-weight: 800; line-height: 1.4; letter-spacing: .05em; }
   .subj-label .tok .py { font-size: .55em; }
   .tasks { display: block; }
-  .task-row { display: grid; gap: 0 4.2mm; align-items: start; }
+  .task-row { display: grid; gap: 0 4.2mm; align-items: start; } /* 并排卡各自收缩，不拉等高 */
+  .steps.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 5mm; align-items: start; }
+  .step-col { min-width: 0; }
+  .notes-box { border: 2px solid #111; border-radius: 3mm; padding: 2.2mm 3.4mm; margin-top: auto; } /* 贴底填充 */
+  .notes-title { font-weight: 800; margin-bottom: 1mm; }
+  .notes-title .tok .py { font-size: .55em; }
+  .note-item { font-size: .78em; font-weight: 400; line-height: 1.35; }
+  .note-item .tok .py { font-size: .6em; }
   .task { border: 2px solid #111; border-radius: 3mm; padding: 2.6mm 3.4mm 2.4mm; margin: 0 0 4.2mm; break-inside: avoid; background: #fff; }
   .task-head { display: block; }
   .t-label { display: inline-block; background: #111; color: #fff; border-radius: 1.5mm; padding: .35mm 2.2mm; font-weight: 800; line-height: 1.35; white-space: nowrap; margin-bottom: 1.4mm; }
@@ -214,11 +211,11 @@ def build_css():
   .fullpage-fig img { display: block; margin: 0 auto; max-width: 100%; max-height: 244mm; width: auto; height: auto; }
   .fp-cap { margin-top: 1.5mm; font-size: .8em; font-weight: 700; text-align: center; }
   .fp-cap .tok .py { font-size: .6em; }
-  .page-no { font-size: .7em; color: #555; text-align: right; font-family: Arial, "Microsoft YaHei", sans-serif; font-weight: 700; }
+  .page-no { font-size: .7em; color: #555; text-align: center; font-family: Arial, "Microsoft YaHei", sans-serif; font-weight: 700; }
   .page-no .tok { vertical-align: baseline; }
   .page-no .tok .py { font-size: .55em; }
   .list-page > .page-no { margin-top: auto; padding-top: 3mm; }
-  .fullpage-fig .page-no { margin-top: 1.5mm; text-align: center; }
+  .fullpage-fig .page-no { margin-top: 1.5mm; }
   .list-page { display: flex; flex-direction: column; min-height: 100%; }
   @media screen {
     body { background: #d9d9d9; padding: 6mm 0; }
@@ -233,6 +230,26 @@ def build_css():
   '''
 
 
+def layout_rows(all_tasks):
+    """行布局由 layout 字段驱动：full 独占一行；half 两两并排（不跨行凑数，
+    剩单只整行）。返回 [[task,...],...]"""
+    rows, buf = [], []
+    for t in all_tasks:
+        if t.get('layout') == 'half':
+            buf.append(t)
+            if len(buf) == 2:
+                rows.append(buf)
+                buf = []
+        else:
+            if buf:
+                rows.append(buf)
+                buf = []
+            rows.append([t])
+    if buf:
+        rows.append(buf)
+    return rows
+
+
 def render_sheet_html(job, image_data, options=None):
     options = options or {}
     font_pt = options.get('fontPt', 18)
@@ -244,7 +261,7 @@ def render_sheet_html(job, image_data, options=None):
     # text_anchor_only = 纸质版已发，不打印，只在清单里留文字指认
     page_imgs = [im for im in imgs if image_data.get(im['id']) and printed(im)]
     material_page_by_id = {}
-    list_count = list_page_count(job)
+    list_count = 1  # 清单固定单页（学科只做标签不分页）
     for i, im in enumerate(page_imgs):
         material_page_by_id[im['id']] = list_count + 1 + i  # 清单页占 1..list_count，附页接着排
     printed_ids = {im['id'] for im in page_imgs}
@@ -262,14 +279,13 @@ def render_sheet_html(job, image_data, options=None):
     ctx = {'material_by_task': material_by_task, 'material_page_by_id': material_page_by_id}
     task_no_by_id = {t['id']: i + 1 for i, t in enumerate(tasks)}
 
-    # 清单页：按学科分组，一页最多两个学科；单学科不显示学科标题
-    pages = list_pages(job)
-    single_subject = len({subject_of(t) for t in tasks if subject_of(t)}) <= 1
+    # 清单页：所有任务按原文顺序单流排列（layout 字段驱动行布局），学科只做标签
     dl = options.get('dateLabel')
     dl = date_label(job.get('date')) if dl is None else dl
 
     def sheet_head_html():
-        # 顶部单行：标题 + 姓名 + 日期周几 + 签字（星星已移除）
+        # 顶部单行：标题 + 姓名 + 日期周几 + 签字（星星已移除）；
+        # 姓名与姓名标签同走注音结构，基线一致
         return ('<header class="sheet-head">'
                 '<span class="sheet-title">%s</span>'
                 '<span class="name-line">%s<span class="name-blank">%s</span></span>'
@@ -277,27 +293,34 @@ def render_sheet_html(job, image_data, options=None):
                 '<span class="sign-line">%s</span>'
                 '</header>') % (
             annotate('我的今日任务'),
-            annotate('姓名'), escape_html(child_name or ''),
+            annotate('姓名'), annotate(child_name or ' '),
             dl, annotate('爸爸妈妈签字：____________'))
 
-    pages_html = []
-    for pi, page in enumerate(pages):
-        groups_html = []
-        for g in page['groups']:
-            subj_html = '' if single_subject else \
-                '<div class="subj-head"><span class="subj-label">%s</span></div>' % annotate(g['label'])
-            # 行式布局：按内容宽度贪心分行（每行 1~3 张），行内卡片等分整页宽
-            row_html = []
-            for row in _layout_rows(g['tasks']):
-                cards = ''.join(build_task_card(t, tasks.index(t), ctx) for t in row)
-                n = len(row)
-                row_html.append('<div class="task-row" style="grid-template-columns:repeat(%d,1fr)">%s</div>'
-                                % (n, cards))
-            groups_html.append('<div class="subject-group">%s<main class="tasks">%s</main></div>'
-                               % (subj_html, ''.join(row_html)))
-        pages_html.append(
-            '<div class="list-page">%s%s<div class="page-no">%s</div></div>' % (
-                sheet_head_html(), ''.join(groups_html), annotate('第 %d 页' % (pi + 1))))
+    # 清单页：所有任务按原文顺序单流排列，学科只做标签不做分页
+    single_subject = len({subject_of(t) for t in tasks if subject_of(t)}) <= 1
+    body_html = []
+    last_subject = None
+    for row in layout_rows(tasks):
+        if not single_subject:
+            subj = subject_of(row[0])
+            if subj != last_subject:
+                body_html.append('<div class="subj-head"><span class="subj-label">%s</span></div>'
+                                 % annotate(SUBJECT_LABELS[subj]))
+                last_subject = subj
+        cards = ''.join(build_task_card(t, tasks.index(t), ctx) for t in row)
+        body_html.append('<div class="task-row" style="grid-template-columns:repeat(%d,1fr)">%s</div>'
+                         % (len(row), cards))
+
+    # 底部备注区：校内安排 / 已完成事项（给家长看的备注）
+    notes = job.get('parentNotes') or []
+    notes_html = ''
+    if notes:
+        items = ''.join('<div class="note-item">%s</div>' % annotate(n) for n in notes)
+        notes_html = ('<div class="notes-box"><div class="notes-title">%s</div>%s</div>'
+                      % (annotate('给爸爸妈妈的备注'), items))
+
+    pages_html = ['<div class="list-page">%s<main class="tasks">%s</main>%s<div class="page-no">%s</div></div>'
+                  % (sheet_head_html(), ''.join(body_html), notes_html, annotate('第 1 页'))]
 
     # 附页：每张图独占一页，标头只写定位（“第X个作业 第Y项的图片”或“第X个作业 第1~3项的图片”）
     full_pages_html = ''

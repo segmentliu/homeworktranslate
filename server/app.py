@@ -21,7 +21,8 @@ if _SERVER_DIR not in sys.path:
     sys.path.insert(0, _SERVER_DIR)
 
 from lib import ai, pdf, store
-from lib.ai import AIError
+from lib import logs
+from lib.errors import AppError, HttpError, AIError
 from lib.bindimages import bind_images_by_position, strip_markers
 from lib.rulecheck import attach_issues
 from lib import dingtalk_bot as bot
@@ -42,14 +43,6 @@ MIME = {
 }
 
 ICON_SET = {'read', 'write', 'recite', 'dictation', 'preview', 'reading', 'stick', 'parent'}
-
-
-class HttpError(Exception):
-    def __init__(self, status, message, code='', detail=''):
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.detail = detail
 
 
 def clean_str(v, max_len=400):
@@ -687,6 +680,8 @@ class Handler(BaseHTTPRequestHandler):
                 patch['dingtalkClientSecret'] = body['dingtalkClientSecret'].strip()[:200]
             if body.get('dingtalkBotEnabled') in (True, False):
                 patch['dingtalkBotEnabled'] = body['dingtalkBotEnabled']
+            if body.get('debugLog') in (True, False):
+                patch['debugLog'] = body['debugLog']
             store.write_settings(patch)
             ensure_bot(store.read_settings())
             return self.send_json(200, store.public_settings())
@@ -753,6 +748,17 @@ class Handler(BaseHTTPRequestHandler):
                 want_w = want_h = 0
             buf = resolve_image_buffer(src, want_w, want_h)
             return self.send_json(200, normalize_image_buffer(buf))
+
+        if method == 'POST' and pathname == '/api/rewrite':
+            # AI 改写原文：只做层级整理，结果回填文本框，经人工确认后才生成
+            text = clean_str(body.get('text'), 8000)
+            if not text:
+                raise HttpError(400, '没有可改写的内容')
+            s = store.read_settings()
+            if not s.get('baseUrl') or not s.get('apiKey'):
+                raise HttpError(400, '还没有配置模型 API Key，请先点右上角“设置”填写模型接口和 Key。', 'NO_AI_CONFIG')
+            out = ai.rewrite_text(s, text)
+            return self.send_json(200, {'text': out})
 
         if method == 'POST' and pathname == '/api/clipboard/read':
             clip = read_windows_clipboard()
@@ -1001,15 +1007,15 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_response(405)
                 self.end_headers()
-        except HttpError as e:
+        except AppError as e:
+            # 统一异常出口：业务异常（HttpError/AIError/BotError/PDFError）一处转 JSON
             if not getattr(self, '_headers_sent', False):
-                self.send_json(e.status, {'error': str(e), 'code': e.code or 'SERVER_ERROR',
+                self.send_json(e.status, {'error': e.message, 'code': e.code or 'SERVER_ERROR',
                                           'detail': e.detail or ''})
         except (BrokenPipeError, ConnectionResetError):
             pass
-        except AIError as e:
-            self.send_json(e.status, {'error': str(e), 'code': e.code, 'detail': e.detail})
         except Exception as e:  # noqa
+            logs.log_error('%s %s' % (method, url.path), e)
             self.send_json(500, {'error': str(e) or '服务器错误', 'code': 'SERVER_ERROR'})
 
     def send_response(self, status, *args, **kwargs):

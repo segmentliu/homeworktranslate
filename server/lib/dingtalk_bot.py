@@ -18,6 +18,9 @@ import urllib.request
 import websocket
 
 from lib import store
+from lib.errors import BotError
+from lib import logs
+from lib import ai as ai_mod
 
 GET_TOKEN_URL = 'https://oapi.dingtalk.com/gettoken'
 MEDIA_UPLOAD_URL = 'https://oapi.dingtalk.com/media/upload'
@@ -40,10 +43,7 @@ def log_line(msg):
         if len(_bot_logs) > 60:
             _bot_logs.pop(0)
     try:
-        d = store.data_dir()
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, 'bot.log'), 'a', encoding='utf-8') as f:
-            f.write(line + '\n')
+        logs.log_bot(line)
     except OSError:
         pass
 
@@ -65,7 +65,7 @@ def get_robot_access_token(client_id, client_secret):
                                        urllib.parse.quote(client_secret))
     data = http_json(u, timeout=15)
     if not data.get('access_token'):
-        raise RuntimeError('获取钉钉 access_token 失败：%s' % data.get('errmsg'))
+        raise BotError('获取钉钉 access_token 失败：%s' % data.get('errmsg'))
     return data['access_token']
 
 
@@ -77,13 +77,13 @@ def download_robot_file(download_code, robot_code, access_token):
                      headers={'Content-Type': 'application/json',
                               'x-acs-dingtalk-access-token': access_token}, timeout=20)
     if not data.get('downloadUrl'):
-        raise RuntimeError('获取图片下载链接失败：%s（若提示 access_token 相关，请到钉钉开发者后台 → 权限管理，'
+        raise BotError('获取图片下载链接失败：%s（若提示 access_token 相关，请到钉钉开发者后台 → 权限管理，'
                            '开通「机器人」相关权限）' % json.dumps(data, ensure_ascii=False)[:200])
     req = urllib.request.Request(data['downloadUrl'], headers={'User-Agent': _UA})
     with urllib.request.urlopen(req, timeout=30) as resp:
         buf = resp.read()
     if len(buf) > 20 * 1024 * 1024:
-        raise RuntimeError('图片太大，无法处理')
+        raise BotError('图片太大，无法处理')
     return buf
 
 
@@ -103,7 +103,7 @@ def upload_media_pdf(access_token, pdf_file, file_name):
     with urllib.request.urlopen(req, timeout=60) as resp:
         data = json.loads(resp.read().decode('utf-8'))
     if not data.get('media_id'):
-        raise RuntimeError('上传 PDF 到钉钉失败：%s' % data.get('errmsg'))
+        raise BotError('上传 PDF 到钉钉失败：%s' % data.get('errmsg'))
     return data['media_id']
 
 
@@ -118,7 +118,7 @@ def post_webhook(url, payload, label):
     except ValueError:
         body = None
     if isinstance(body, dict) and body.get('errcode') not in (None, 0):
-        raise RuntimeError('钉钉返回 errcode=%s errmsg=%s' % (body.get('errcode'), body.get('errmsg') or text[:120]))
+        raise BotError('钉钉返回 errcode=%s errmsg=%s' % (body.get('errcode'), body.get('errmsg') or text[:120]))
     log_line('%s 成功' % label)
 
 
@@ -184,9 +184,42 @@ def reply_text(msg, content):
         log_line('回复钉钉失败：%s' % e)
 
 
+# 会话状态机：第一次发 → AI 整理层级（不生成）；再次发 → 视为确认，用新内容生成
+# {chat_key: {'ts': float}}，仅记录"该会话处于待确认态"，改写稿以用户第二次发送为准
+CONFIRM_TTL = 30 * 60  # 30 分钟过期，过期后重新走改写
+_pending_confirm = {}
+
+
+def _chat_key(msg):
+    return msg.get('conversationId') or msg.get('senderStaffId') or msg.get('senderNick') or ''
+
+
+def _confirm_pending(msg):
+    st = _pending_confirm.get(_chat_key(msg))
+    return bool(st) and (time.time() - st['ts']) < CONFIRM_TTL
+
+
+def _set_confirm(msg):
+    _pending_confirm[_chat_key(msg)] = {'ts': time.time()}
+
+
+def _clear_confirm(msg):
+    _pending_confirm.pop(_chat_key(msg), None)
+
+
+def ai_rewrite(text):
+    """用当前 AI 配置对原文做层级整理（改写提示词外置：data/rewrite-prompt.md 可覆盖）"""
+    settings = store.read_settings()
+    return ai_mod.rewrite_text(settings, text)
+
+
 def handle_robot_message(msg, deps):
-    """处理一条机器人消息（生成 + 导出 + 回传）。deps 可注入便于测试：
-    {client_id, client_secret, create_job, export_pdf, download_file?, get_access_token?, reply_file?, reply_text?, log}"""
+    """处理一条机器人消息。改写与生成分离：
+    - 第一次发送：AI 整理层级后回复（不生成任务单），进入待确认态
+    - 再次发送：视为确认，以第二次消息正文（可人工修改过）+ 图片走生成流程
+    deps 可注入便于测试：
+    {client_id, client_secret, create_job, export_pdf, download_file?, get_access_token?,
+     reply_file?, reply_text?, rewrite?, log}"""
     client_id = deps['client_id']
     client_secret = deps['client_secret']
     create_job = deps['create_job']
@@ -195,6 +228,7 @@ def handle_robot_message(msg, deps):
     get_token = deps.get('get_access_token') or (lambda: get_robot_access_token(client_id, client_secret))
     do_reply_file = deps.get('reply_file', reply_file)
     do_reply_text = deps.get('reply_text', reply_text)
+    do_rewrite = deps.get('rewrite') or ai_rewrite
     log = deps.get('log')
     sender = msg.get('senderNick') or '家长'
     log_line('收到消息：msgtype=%s 来自 %s' % (msg.get('msgtype'), sender))
@@ -215,6 +249,27 @@ def handle_robot_message(msg, deps):
         log_line('消息里没有可处理的文字或图片')
         do_reply_text(msg, '请把老师发的作业消息整条转发给我（支持文字+图片）。')
         return
+    # 待确认态：这次发送视为确认 → 直接生成；否则先改写
+    if _confirm_pending(msg):
+        _clear_confirm(msg)
+        log_line('会话处于待确认态，本次发送视为确认，直接生成')
+    else:
+        try:
+            rewritten = do_rewrite(parsed['text'])
+        except Exception as e:
+            log_line('AI 整理失败，回退为直接生成：%s' % e)
+            rewritten = None
+        if rewritten:
+            _set_confirm(msg)
+            do_reply_text(msg, '已整理作业层级，请检查：\n─────\n%s\n─────\n直接修改后再次发送给我（或原样再发一次），即生成任务单。30 分钟内有效。' % rewritten)
+            if log:
+                log('已回复整理稿给 %s，等待确认' % sender)
+            return
+        # 改写不可用（未配置 AI/失败）→ 回退为直接生成
+    _generate_and_reply(msg, parsed, sender, access_token, create_job, export_pdf, do_reply_file, do_reply_text, log)
+
+
+def _generate_and_reply(msg, parsed, sender, access_token, create_job, export_pdf, do_reply_file, do_reply_text, log):
     try:
         if log:
             log('收到 %s 的作业（文字 %d 字 / 图片 %d 张），开始生成…'
@@ -223,7 +278,7 @@ def handle_robot_message(msg, deps):
         result = export_pdf(job['id'])
         pdf_file = os.path.join(store.data_dir(), 'jobs', '%s.pdf' % job['id'])
         if not os.path.exists(pdf_file):
-            raise RuntimeError('PDF 没有生成')
+            raise BotError('PDF 没有生成')
         file_name = '%s_语文_任务单.pdf' % job['date']
         do_reply_file(msg, access_token, pdf_file, file_name,
                       '任务单已生成（%d 页）：%s。请在电脑上打开任务单工具查看/打印。'
@@ -241,7 +296,7 @@ def status():
         'started': _bot_state['started'],
         'connected': bool(_bot_state.get('connected')),
         'logs': list(_bot_logs[-30:]),
-        'logFile': os.path.join(store.data_dir(), 'bot.log'),
+        'logFile': logs.log_file('bot.log'),
     }
 
 
@@ -266,7 +321,7 @@ def _connection_loop(client_id, client_secret, deps):
             endpoint = gw.get('endpoint')
             ticket = gw.get('ticket')
             if not endpoint or not ticket:
-                raise RuntimeError('gateway 未返回 endpoint/ticket')
+                raise BotError('gateway 未返回 endpoint/ticket')
             ws = websocket.create_connection('%s?ticket=%s' % (endpoint, ticket), timeout=10)
             ws.settimeout(None)
             log_line('已连接钉钉（Stream 长连接建立）')

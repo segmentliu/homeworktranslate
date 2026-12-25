@@ -1,11 +1,17 @@
 # -*- coding: utf-8 -*-
 """全篇注音：每个汉字上方显示带声调拼音，数字/字母/标点不注音。
 用 inline-flex 的两行小格子代替 <ruby>，打印时基线更稳、不会错位。
-标点会与相邻汉字编成不可拆的小组，避免行首出现孤立的句号/逗号。
-与 Node 版 pinyin.js 逐字节对齐输出结构。"""
+词级分组：连续中文按 jieba 分词编成不可拆的词单元（词内逐字注音），
+避免"生字注音"这类词被拆行；标点与相邻词编组，避头尾。"""
 
 import re
 from pypinyin import pinyin as _py, Style
+
+try:
+    import jieba
+    _JIEBA = True
+except Exception:
+    _JIEBA = False
 
 _ZH_RE = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]')
 
@@ -42,6 +48,23 @@ def _tok_plain(ch, is_space):
         cls, escape_html(ch))
 
 
+def _zh_words(line):
+    """把一行中的连续中文段按词切分（jieba），返回 [(word, kind)] 列表，
+    kind: zh=中文词段 other=非中文段。无 jieba 时逐字返回（保持旧行为）。"""
+    out = []
+    for seg in re.split(r'([^\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+)', line):
+        if not seg:
+            continue
+        if _ZH_RE.match(seg[0]):
+            if _JIEBA:
+                out.extend((w, 'zh') for w in jieba.cut(seg) if w)
+            else:
+                out.extend((ch, 'zh') for ch in seg)
+        else:
+            out.append((seg, 'other'))
+    return out
+
+
 def annotate(text):
     src = '' if text is None else str(text)
     if not src:
@@ -58,18 +81,21 @@ def annotate(text):
             units.append(pending_open + [tok_html])
             pending_open.clear()
 
-        for ch in line:
-            if _ZH_RE.match(ch):
-                push_unit(_tok_zh(ch, _char_pinyin(ch)))
+        for word, kind in _zh_words(line):
+            if kind == 'zh':
+                # 词单元：词内逐字注音，整体不折行
+                toks = ''.join(_tok_zh(ch, _char_pinyin(ch)) for ch in word)
+                push_unit(toks)
                 continue
-            is_space = bool(re.match(r'\s', ch))
-            html = _tok_plain(ch, is_space)
-            if not is_space and ch in CLOSE_PUNCT and units and not pending_open:
-                units[-1].append(html)
-            elif not is_space and ch in OPEN_PUNCT:
-                pending_open.append(html)
-            else:
-                push_unit(html)
+            for ch in word:
+                is_space = bool(re.match(r'\s', ch))
+                html = _tok_plain(ch, is_space)
+                if not is_space and ch in CLOSE_PUNCT and units and not pending_open:
+                    units[-1].append(html)
+                elif not is_space and ch in OPEN_PUNCT:
+                    pending_open.append(html)
+                else:
+                    push_unit(html)
         if pending_open:
             units.append(list(pending_open))
             pending_open.clear()
