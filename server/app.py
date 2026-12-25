@@ -10,6 +10,7 @@ import re
 import struct
 import subprocess
 import sys
+import threading
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -718,6 +719,11 @@ class Handler(BaseHTTPRequestHandler):
                 f.write(content)
             ai.load_system_prompt()  # 立即刷新缓存
             return self.send_json(200, {'ok': True, 'path': ai.system_prompt_path()})
+
+        # 托盘客户端「停止服务」用：优雅退出（给在途请求 0.5 秒收尾时间）
+        if method == 'POST' and pathname == '/api/shutdown':
+            threading.Timer(0.5, os._exit, args=(0,)).start()
+            return self.send_json(200, {'ok': True})
 
         if method == 'POST' and pathname == '/api/settings/test':
             saved = store.read_settings()

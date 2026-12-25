@@ -34,7 +34,7 @@ Write-Host '[4/5] 编译启动器、写停止脚本...'
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { $csc = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
 if (-not (Test-Path $csc)) { throw '未找到 .NET Framework 编译器 csc.exe' }
-& $csc /nologo /target:winexe /out:"$rel\任务单工具.exe" /r:System.dll /r:System.Windows.Forms.dll (Join-Path $root 'launcher\Launcher.cs')
+& $csc /nologo /target:winexe /out:"$rel\任务单工具.exe" /r:System.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $root 'launcher\Launcher.cs')
 if ($LASTEXITCODE -ne 0) { throw '启动器编译失败' }
 
 # 批处理必须用 CRLF 行尾

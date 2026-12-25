@@ -92,9 +92,19 @@ task-sheet/
 仓库自带便携运行时：`.tools/python/`（Python 3.12 + 依赖已装好）。
 
 ```
-start.cmd            # 或：.tools\python\python.exe server\__main__.py
+start.cmd            # 控制台方式：关掉窗口 = 停止服务
+# 或后台常驻：.tools\python\python.exe server\__main__.py
 # 打开 http://localhost:3123
 ```
+
+### 托盘客户端（打包版，推荐家庭日常使用）
+
+`build-release.ps1` 打包出 `release\任务单工具\`，双击 **任务单工具.exe**：
+
+- 服务后台静默启动，缩到**系统托盘**（彩色圆点 = 运行中，灰点 = 已停止），并自动打开浏览器页面
+- **关闭浏览器后服务保持后台运行**，手机钉钉机器人随时可用
+- 托盘图标：双击打开任务单页面；右键菜单 =「打开任务单页面 / 启动·停止服务 / 开机自启 / 退出」
+- 「开机自启」勾选后写入注册表 HKCU Run（默认不开启）；「退出」= 停止服务并关闭托盘
 
 用系统 Python 也可以：`pip install -r requirements.txt` 后 `python server\__main__.py`。打印需要本机装有 Edge 或 Chrome。
 
