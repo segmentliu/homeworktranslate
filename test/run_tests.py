@@ -124,7 +124,9 @@ def main():
     ok('跨项附页标头', '第1~3项的图片' in t1)
     ok('附页图注', '课文页' in t1)
     ok('锚点句', '翻开第2页看图片' in t1)
-    ok('8颗星（单清单页）', html1.count('☆') == 8)
+    ok('顶部无星星（已移除）', '☆' not in html1)
+    ok('顶部单行含姓名与签字', all(c in html1 for c in
+       ['sheet-title', 'name-blank', 'date-line', 'sign-line']))
     ok('附页 img 标签', '<img' in html1)
 
     job_mix = {'tasks': [{'id': 't1', 'subject': 'chinese', 'instruction': '读课文', 'steps': []}],

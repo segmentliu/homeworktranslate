@@ -4,6 +4,8 @@
 
 import re
 
+_ZH_RE = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]')
+
 from lib.pinyin import annotate, escape_html
 
 WEEKDAYS = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日']
@@ -129,21 +131,18 @@ def build_task_card(task, idx, ctx):
     )
 
 
-def build_header_right(child_name):
-    return ('<div class="head-right">'
-            '<div class="name-line"><span>%s</span><span class="name-blank">%s</span></div>'
-            '<div class="stars-line"><span class="foot-title-inline">%s</span>'
-            '<span class="stars-row">%s</span></div>'
-            '<div class="sign-line">%s</div>'
-            '</div>') % (
-        annotate('姓名'), escape_html(child_name or ''),
-        annotate('每完成一项，涂一颗星'), '☆' * 8,
-        annotate('爸爸妈妈签字：____________'))
+def _est_width_units(task):
+    """估算任务卡内容宽度（字符当量），用于两列按内容比例瓜分页宽"""
+    def w(s):
+        return sum(1.0 if _ZH_RE.match(ch) else 0.62 for ch in s)
+    lines = [task.get('instruction') or ''] + [s for s in (task.get('steps') or []) if s]
+    m = max((w(x) for x in lines), default=1.0)
+    return m + 5  # 勾选框 + 编号 + 卡片内边距开销
 
 
 def build_css():
     return '''
-  @page { size: A4; margin: 12mm; }
+  @page { size: A4; margin: 9mm; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body {
@@ -157,21 +156,17 @@ def build_css():
   .tok .py { font-family: Arial, "Microsoft YaHei", sans-serif; font-size: 0.55em; font-weight: 700; line-height: 1.1; height: 1.12em; white-space: nowrap; }
   .tok .ch { line-height: 1.08; white-space: pre; }
   .tok.plain .py { visibility: hidden; }
-  .sheet-head { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #111; padding-bottom: 1.8mm; margin-bottom: 2.6mm; }
-  .sheet-title { font-size: 1.32em; font-weight: 800; letter-spacing: .02em; line-height: 1.1; }
-  .sheet-sub { font-size: .74em; margin-top: 1mm; font-weight: 700; }
-  .head-right { text-align: right; font-size: .72em; font-weight: 700; white-space: nowrap; }
-  .name-line { display: flex; align-items: flex-end; justify-content: flex-end; gap: 1mm; }
-  .name-blank { display: inline-block; min-width: 26mm; border-bottom: 1.5px solid #111; text-align: center; line-height: 1.1; padding: 0 1mm; font-family: "Microsoft YaHei", sans-serif; font-weight: 600; font-size: .9em; }
-  .stars-line { display: flex; align-items: baseline; justify-content: flex-end; gap: 2mm; margin-top: 1.4mm; white-space: nowrap; }
-  .foot-title-inline { font-weight: 800; }
-  .stars-row { font-family: "Segoe UI Symbol", "Arial", sans-serif; letter-spacing: .5mm; white-space: nowrap; }
-  .sign-line { margin-top: 1mm; white-space: nowrap; font-family: "KaiTi", "Microsoft YaHei", sans-serif; }
+  .sheet-head { display: flex; align-items: baseline; gap: 3mm; border-bottom: 3px solid #111; padding-bottom: 1.2mm; margin-bottom: 2mm; }
+  .sheet-title { font-size: 1.25em; font-weight: 800; letter-spacing: .02em; line-height: 1.1; white-space: nowrap; }
+  .name-line { display: inline-flex; align-items: baseline; gap: 1mm; font-size: .75em; font-weight: 700; white-space: nowrap; }
+  .name-blank { display: inline-block; min-width: 24mm; border-bottom: 1.5px solid #111; text-align: center; line-height: 1.1; padding: 0 1mm; font-family: "Microsoft YaHei", sans-serif; font-weight: 600; font-size: .9em; }
+  .date-line { font-size: .75em; font-weight: 700; white-space: nowrap; }
+  .sign-line { margin-left: auto; font-size: .75em; font-weight: 700; white-space: nowrap; font-family: "KaiTi", "Microsoft YaHei", sans-serif; }
   .subject-group { margin-bottom: 4.2mm; }
   .subj-head { margin-bottom: 2.2mm; }
   .subj-label { display: inline-block; background: #111; color: #fff; border-radius: 1.5mm; padding: .5mm 3mm; font-weight: 800; line-height: 1.4; letter-spacing: .05em; }
   .subj-label .tok .py { font-size: .55em; }
-  .tasks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4.2mm; align-items: start; }
+  .tasks { display: grid; gap: 0 4.2mm; align-items: start; }
   .task { border: 2px solid #111; border-radius: 3mm; padding: 2.6mm 3.4mm 2.4mm; margin: 0 0 4.2mm; break-inside: avoid; background: #fff; }
   .task-head { display: block; }
   .t-label { display: inline-block; background: #111; color: #fff; border-radius: 1.5mm; padding: .35mm 2.2mm; font-weight: 800; line-height: 1.35; white-space: nowrap; margin-bottom: 1.4mm; }
@@ -198,7 +193,7 @@ def build_css():
   .fp-tag .tok .py { font-size: .55em; }
   .fp-title { flex: 1 1 auto; min-width: 0; font-weight: 800; }
   .fp-title .tok .py { font-size: .55em; }
-  .fullpage-fig img { display: block; margin: 0 auto; max-width: 100%; max-height: 228mm; width: auto; height: auto; }
+  .fullpage-fig img { display: block; margin: 0 auto; max-width: 100%; max-height: 244mm; width: auto; height: auto; }
   .fp-cap { margin-top: 1.5mm; font-size: .8em; font-weight: 700; text-align: center; }
   .fp-cap .tok .py { font-size: .6em; }
   .page-no { font-size: .7em; color: #555; text-align: right; font-family: Arial, "Microsoft YaHei", sans-serif; font-weight: 700; }
@@ -215,7 +210,7 @@ def build_css():
   @media print {
     body { background: #fff; }
     .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
-    .list-page { min-height: 262mm; }
+    .list-page { min-height: 277mm; }
   }
   '''
 
@@ -256,14 +251,16 @@ def render_sheet_html(job, image_data, options=None):
     dl = date_label(job.get('date')) if dl is None else dl
 
     def sheet_head_html():
+        # 顶部单行：标题 + 姓名 + 日期周几 + 签字（星星已移除）
         return ('<header class="sheet-head">'
-                '<div class="head-left">'
-                '<div class="sheet-title">%s</div>'
-                '<div class="sheet-sub">%s · %s</div>'
-                '</div>%s</header>') % (
+                '<span class="sheet-title">%s</span>'
+                '<span class="name-line">%s<span class="name-blank">%s</span></span>'
+                '<span class="date-line">%s</span>'
+                '<span class="sign-line">%s</span>'
+                '</header>') % (
             annotate('我的今日任务'),
-            annotate('一年级语文'), dl,
-            build_header_right(child_name))
+            annotate('姓名'), escape_html(child_name or ''),
+            dl, annotate('爸爸妈妈签字：____________'))
 
     pages_html = []
     for pi, page in enumerate(pages):
@@ -272,8 +269,18 @@ def render_sheet_html(job, image_data, options=None):
             cards = ''.join(build_task_card(t, tasks.index(t), ctx) for t in g['tasks'])
             subj_html = '' if single_subject else \
                 '<div class="subj-head"><span class="subj-label">%s</span></div>' % annotate(g['label'])
-            groups_html.append('<div class="subject-group">%s<main class="tasks">%s</main></div>'
-                               % (subj_html, cards))
+            # 两列按内容比例瓜分整页宽：列宽 fr = 列内最宽任务卡的内容宽度估算；
+            # 组内只有一个任务时不占满整页，收缩到内容宽
+            ts = g['tasks']
+            if len(ts) >= 2:
+                w1 = max(_est_width_units(t) for t in ts[0::2])
+                w2 = max(_est_width_units(t) for t in ts[1::2])
+                w1, w2 = max(w1, 6.0), max(w2, 6.0)
+                cols_style = ' style="grid-template-columns:%.2ffr %.2ffr"' % (w1, w2)
+            else:
+                cols_style = ' style="grid-template-columns:fit-content(100%)"'
+            groups_html.append('<div class="subject-group">%s<main class="tasks"%s>%s</main></div>'
+                               % (subj_html, cols_style, cards))
         pages_html.append(
             '<div class="list-page">%s%s<div class="page-no">%s</div></div>' % (
                 sheet_head_html(), ''.join(groups_html), annotate('第 %d 页' % (pi + 1))))

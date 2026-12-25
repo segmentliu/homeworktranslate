@@ -50,8 +50,12 @@ def log_line(msg):
 
 def http_json(url, payload=None, headers=None, timeout=20):
     data = json.dumps(payload, ensure_ascii=False).encode('utf-8') if payload is not None else None
+    # 钉钉网关要求 JSON 请求头：urllib 默认 form-urlencoded 会 400
+    merged = {'Content-Type': 'application/json', 'Accept': 'application/json'}
+    if headers:
+        merged.update(headers)
     req = urllib.request.Request(url, data=data, method='POST' if data else 'GET',
-                                 headers=headers or {})
+                                 headers=merged)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode('utf-8'))
 
@@ -157,7 +161,11 @@ def reply_file(msg, access_token, pdf_file, file_name, fallback_text):
     # 回传优先级：文件消息 → 失败则文本链接
     try:
         media_id = upload_media_pdf(access_token, pdf_file, file_name)
-        post_webhook(msg['sessionWebhook'], {'msgtype': 'file', 'content': {'mediaId': media_id}},
+        # webhook 文件消息格式：{"msgtype":"file","file":{"mediaId","fileName","fileType"}}
+        # 缺 file -> 401101，缺 file->fileType -> 401104
+        post_webhook(msg['sessionWebhook'],
+                     {'msgtype': 'file',
+                      'file': {'mediaId': media_id, 'fileName': file_name, 'fileType': 'pdf'}},
                      '已回复文件消息（%s）' % file_name)
         return
     except Exception as e:
@@ -250,7 +258,10 @@ def _connection_loop(client_id, client_secret, deps):
         try:
             gw = http_json(GATEWAY_URL, {
                 'clientId': client_id, 'clientSecret': client_secret, 'ua': '',
-                'subscriptions': [{'type': 'CALLBACK', 'topic': TOPIC_ROBOT}],
+                'subscriptions': [
+                    {'type': 'CALLBACK', 'topic': TOPIC_ROBOT},
+                    {'type': 'EVENT', 'topic': '*'},  # SDK 默认订阅，缺省会 400
+                ],
             }, timeout=15)
             endpoint = gw.get('endpoint')
             ticket = gw.get('ticket')

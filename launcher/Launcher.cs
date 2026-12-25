@@ -247,7 +247,7 @@ class TrayApp : ApplicationContext
                 }
                 else
                 {
-                    key.SetValue(RunValueName, "\"" + System.IO.Path.Combine(baseDir, "任务单工具.exe") + "\"");
+                    key.SetValue(RunValueName, "\"" + System.IO.Path.Combine(baseDir, "TaskSheet.exe") + "\"");
                     autostartItem.Checked = true;
                     ShowBubble(ToolTipIcon.Info, "已开启开机自启", "开机后服务自动后台运行，手机钉钉机器人随时可用。");
                 }
