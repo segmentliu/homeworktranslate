@@ -13,6 +13,12 @@ import sys
 
 from pypinyin import pinyin as _py, Style
 
+try:
+    import jieba
+    _JIEBA = True
+except Exception:
+    _JIEBA = False
+
 _ZH_RE = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]')
 ESCAPE_MAP = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}
 CLOSE_PUNCT = set('，。、；：！？）》」』”’…—～·,.;:!?)]')
@@ -46,6 +52,21 @@ def _tok_plain(ch, is_space):
         cls, escape_html(ch))
 
 
+def _zh_words(line):
+    out = []
+    for seg in re.split(r'([^\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+)', line):
+        if not seg:
+            continue
+        if _ZH_RE.match(seg[0]):
+            if _JIEBA:
+                out.extend((w, 'zh') for w in jieba.cut(seg) if w)
+            else:
+                out.extend((ch, 'zh') for ch in seg)
+        else:
+            out.append((seg, 'other'))
+    return out
+
+
 def annotate(text):
     src = '' if text is None else str(text)
     if not src:
@@ -61,18 +82,19 @@ def annotate(text):
             units.append(pending_open + [tok])
             pending_open.clear()
 
-        for ch in line:
-            if _ZH_RE.match(ch):
-                push_unit(_tok_zh(ch, _char_pinyin(ch)))
+        for word, kind in _zh_words(line):
+            if kind == 'zh':
+                push_unit(''.join(_tok_zh(ch, _char_pinyin(ch)) for ch in word))
                 continue
-            is_space = bool(re.match(r'\s', ch))
-            html = _tok_plain(ch, is_space)
-            if not is_space and ch in CLOSE_PUNCT and units and not pending_open:
-                units[-1].append(html)
-            elif not is_space and ch in OPEN_PUNCT:
-                pending_open.append(html)
-            else:
-                push_unit(html)
+            for ch in word:
+                is_space = bool(re.match(r'\s', ch))
+                html = _tok_plain(ch, is_space)
+                if not is_space and ch in CLOSE_PUNCT and units and not pending_open:
+                    units[-1].append(html)
+                elif not is_space and ch in OPEN_PUNCT:
+                    pending_open.append(html)
+                else:
+                    push_unit(html)
         if pending_open:
             units.append(list(pending_open))
         out_lines.append(''.join('<span class="tok-unit">%s</span>' % ''.join(u) for u in units))
@@ -130,18 +152,22 @@ def list_page_count(tasks):
     return max(1, (len(groups) + 1) // 2)
 
 
-def _layout_rows(tasks):
-    PAGE_W = 40.0
-    rows, cur, cur_w = [], [], 0.0
-    for t in tasks:
-        w = _est_width_units(t)
-        if cur and (len(cur) >= 3 or cur_w + w > PAGE_W):
-            rows.append(cur)
-            cur, cur_w = [], 0.0
-        cur.append(t)
-        cur_w += w
-    if cur:
-        rows.append(cur)
+def layout_rows(all_tasks):
+    """layout 字段驱动：full 独占一行；half 两两并排，剩单只整行"""
+    rows, buf = [], []
+    for t in all_tasks:
+        if t.get('layout') == 'half':
+            buf.append(t)
+            if len(buf) == 2:
+                rows.append(buf)
+                buf = []
+        else:
+            if buf:
+                rows.append(buf)
+                buf = []
+            rows.append([t])
+    if buf:
+        rows.append(buf)
     return rows
 
 
@@ -166,11 +192,16 @@ def build_task_card(task, idx, material_by_task, material_page_by_id):
     mats = material_by_task.get(task['id'], [])
     steps_html = ''
     if steps:
-        rows = ''.join(
-            '<div class="step"><span class="step-box" aria-hidden="true"></span>'
-            '<span class="step-no">%s</span><span class="step-text">%s</span></div>'
-            % (annotate('第%d项' % (i + 1)), annotate(s)) for i, s in enumerate(steps))
-        steps_html = '<div class="steps">%s</div>' % rows
+        items = ['<div class="step"><span class="step-box" aria-hidden="true"></span>'
+                 '<span class="step-no">%s</span><span class="step-text">%s</span></div>'
+                 % (annotate('第%d项' % (i + 1)), annotate(s)) for i, s in enumerate(steps)]
+        if len(items) >= 5:  # 条目多时内部双列，长卡高度减半
+            half = (len(items) + 1) // 2
+            steps_html = ('<div class="steps two-col">'
+                          '<div class="step-col">%s</div><div class="step-col">%s</div></div>'
+                          % (''.join(items[:half]), ''.join(items[half:])))
+        else:
+            steps_html = '<div class="steps">%s</div>' % ''.join(items)
     pages = sorted({material_page_by_id[im['id']] for im in mats
                     if im['__printed'] and material_page_by_id.get(im['id'])})
     skipped = [im for im in mats if not im['__printed']]
@@ -212,7 +243,7 @@ def render(data):
 
     task_ids = {t['id'] for t in tasks}
     page_imgs = [im for im in images if image_data.get(im['id']) and printed(im)]
-    list_count = list_page_count(tasks)
+    list_count = 1  # 清单固定单页
     material_page_by_id = {im['id']: list_count + 1 + i for i, im in enumerate(page_imgs)}
     printed_ids = {im['id'] for im in page_imgs}
     material_by_task = {}
@@ -223,10 +254,7 @@ def render(data):
         if tid:
             material_by_task.setdefault(tid, []).append(dict(im, __printed=im['id'] in printed_ids))
 
-    pages = []
-    groups = subject_groups(tasks)
     single = len({subject_of(t) for t in tasks}) <= 1
-    chunked = [groups[i:i + 2] for i in range(0, len(groups), 2)] or [[]]
     dl = date_label(data.get('date'))
     head = ('<header class="sheet-head">'
             '<span class="sheet-title">%s</span>'
@@ -234,24 +262,29 @@ def render(data):
             '<span class="date-line">%s</span>'
             '<span class="sign-line">%s</span></header>') % (
         annotate('我的今日任务'),
-        annotate('姓名'), escape_html(child_name),
+        annotate('姓名'), annotate(child_name or ' '),
         dl, annotate('爸爸妈妈签字：____________'))
 
-    for pi, chunk in enumerate(chunked):
-        group_html = []
-        for g in chunk:
-            row_html = []
-            for row in _layout_rows(g['tasks']):
-                cards = ''.join(build_task_card(t, tasks.index(t), material_by_task, material_page_by_id)
-                                for t in row)
-                n = len(row)
-                row_html.append('<div class="task-row" style="grid-template-columns:repeat(%d,1fr)">%s</div>'
-                                % (n, cards))
-            subj = '' if single else '<div class="subj-head"><span class="subj-label">%s</span></div>' % annotate(g['label'])
-            group_html.append('<div class="subject-group">%s<main class="tasks">%s</main></div>'
-                              % (subj, ''.join(row_html)))
-        pages.append('<div class="list-page">%s%s<div class="page-no">%s</div></div>'
-                     % (head, ''.join(group_html), annotate('第 %d 页' % (pi + 1))))
+    body_html, last_subject = [], None
+    for row in layout_rows(tasks):
+        if not single:
+            subj = subject_of(row[0])
+            if subj != last_subject:
+                body_html.append('<div class="subj-head"><span class="subj-label">%s</span></div>'
+                                 % annotate(SUBJECT_LABELS[subj]))
+                last_subject = subj
+        cards = ''.join(build_task_card(t, tasks.index(t), material_by_task, material_page_by_id)
+                        for t in row)
+        body_html.append('<div class="task-row" style="grid-template-columns:repeat(%d,1fr)">%s</div>'
+                         % (len(row), cards))
+    notes = data.get('notes') or data.get('parentNotes') or []
+    notes_html = ''
+    if notes:
+        items = ''.join('<div class="note-item">%s</div>' % annotate(n) for n in notes)
+        notes_html = ('<div class="notes-box"><div class="notes-title">%s</div>%s</div>'
+                      % (annotate('给爸爸妈妈的备注'), items))
+    page_html = ('<div class="list-page">%s<main class="tasks">%s</main>%s<div class="page-no">%s</div></div>'
+                 % (head, ''.join(body_html), notes_html, annotate('第 1 页')))
 
     appendix = ''
     if page_imgs:
@@ -286,7 +319,7 @@ def render(data):
 %s
 </div></body>
 </html>''' % (escape_html('%s_%s_任务单' % (data.get('date') or '', data.get('subject') or '语文')),
-              build_css(), font_pt, ''.join(pages), appendix)
+              build_css(), font_pt, page_html, appendix)
 
 
 DEFAULT_CSS = '''
@@ -303,15 +336,21 @@ body { background: #fff; color: #111; font-family: "KaiTi", "楷体", "STKaiti",
 .sheet-head { display: flex; align-items: baseline; gap: 3mm; border-bottom: 3px solid #111; padding-bottom: 1.2mm; margin-bottom: 2mm; }
 .sheet-title { font-size: 1.25em; font-weight: 800; letter-spacing: .02em; line-height: 1.1; white-space: nowrap; }
 .name-line { display: inline-flex; align-items: baseline; gap: 1mm; font-size: .75em; font-weight: 700; white-space: nowrap; }
-.name-blank { display: inline-block; min-width: 24mm; border-bottom: 1.5px solid #111; text-align: center; line-height: 1.1; padding: 0 1mm; font-family: "Microsoft YaHei", sans-serif; font-weight: 600; font-size: .9em; }
+.name-blank { display: inline-block; min-width: 24mm; border-bottom: 1.5px solid #111; text-align: center; line-height: 1.35; padding: 0 1mm; font-family: "Microsoft YaHei", sans-serif; font-weight: 600; }
 .date-line { font-size: .75em; font-weight: 700; white-space: nowrap; }
 .sign-line { margin-left: auto; font-size: .75em; font-weight: 700; white-space: nowrap; font-family: "KaiTi", "Microsoft YaHei", sans-serif; }
 .subject-group { margin-bottom: 4.2mm; }
 .subj-head { margin-bottom: 2.2mm; }
 .subj-label { display: inline-block; background: #111; color: #fff; border-radius: 1.5mm; padding: .5mm 3mm; font-weight: 800; line-height: 1.4; letter-spacing: .05em; }
 .subj-label .tok .py { font-size: .55em; }
-.tasks { display: block; }
 .task-row { display: grid; gap: 0 4.2mm; align-items: start; }
+.steps.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 5mm; align-items: start; }
+.step-col { min-width: 0; }
+.notes-box { border: 2px solid #111; border-radius: 3mm; padding: 2.2mm 3.4mm; margin-top: auto; }
+.notes-title { font-weight: 800; margin-bottom: 1mm; }
+.notes-title .tok .py { font-size: .55em; }
+.note-item { font-size: .78em; font-weight: 400; line-height: 1.35; }
+.note-item .tok .py { font-size: .6em; }
 .task { border: 2px solid #111; border-radius: 3mm; padding: 2.6mm 3.4mm 2.4mm; margin: 0 0 4.2mm; break-inside: avoid; background: #fff; }
 .task-head { display: block; }
 .t-label { display: inline-block; background: #111; color: #fff; border-radius: 1.5mm; padding: .35mm 2.2mm; font-weight: 800; line-height: 1.35; white-space: nowrap; margin-bottom: 1.4mm; }
@@ -337,11 +376,11 @@ body { background: #fff; color: #111; font-family: "KaiTi", "楷体", "STKaiti",
 .fullpage-fig img { display: block; margin: 0 auto; max-width: 100%; max-height: 244mm; width: auto; height: auto; }
 .fp-cap { margin-top: 1.5mm; font-size: .8em; font-weight: 700; text-align: center; }
 .fp-cap .tok .py { font-size: .6em; }
-.page-no { font-size: .7em; color: #555; text-align: right; font-family: Arial, "Microsoft YaHei", sans-serif; font-weight: 700; }
+.page-no { font-size: .7em; color: #555; text-align: center; font-family: Arial, "Microsoft YaHei", sans-serif; font-weight: 700; }
 .page-no .tok { vertical-align: baseline; }
 .page-no .tok .py { font-size: .55em; }
 .list-page > .page-no { margin-top: auto; padding-top: 3mm; }
-.fullpage-fig .page-no { margin-top: 1.5mm; text-align: center; }
+.fullpage-fig .page-no { margin-top: 1.5mm; }
 .list-page { display: flex; flex-direction: column; min-height: 100%; }
 @media screen {
   body { background: #d9d9d9; padding: 6mm 0; }
@@ -368,7 +407,7 @@ def main():
         f.write(html)
     n_appendix = sum(1 for im in data.get('images') or [] if printed(im))
     print('已生成：%s' % out)
-    print('清单页数：%d，附页数：%d' % (list_page_count(data.get('tasks') or []), n_appendix))
+    print('清单页数：1，附页数：%d' % n_appendix)
 
 
 if __name__ == '__main__':
