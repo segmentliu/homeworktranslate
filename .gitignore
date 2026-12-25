@@ -2,6 +2,7 @@
 node_modules/
 __pycache__/
 test/tmp-data/
+.data-backups/
 
 # 本地数据（含 API Key、钉钉 Secret、生成的 PDF，切勿上传）
 data/
