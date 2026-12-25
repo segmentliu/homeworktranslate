@@ -1,0 +1,17 @@
+# 依赖与运行时产物
+node_modules/
+test/tmp-data/
+
+# 本地数据（含 API Key、钉钉 Secret、生成的 PDF，切勿上传）
+data/
+release/
+
+# 本地工具链（便携 Node）
+.tools/
+
+# 环境配置（含密钥），只上传 .env.example
+.env
+*.log
+
+# IDE / 临时文件
+.trae-html-share-packages/

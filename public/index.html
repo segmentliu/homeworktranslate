@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>一年级任务单</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand" id="brand-home">
+      <span class="brand-logo">任</span>
+      <span class="brand-text">一年级任务单</span>
+    </div>
+    <nav class="nav">
+      <button class="nav-btn" data-nav="input">新建</button>
+      <button class="nav-btn" data-nav="history">历史</button>
+      <button class="nav-btn" id="btn-open-settings">设置</button>
+    </nav>
+  </header>
+
+  <main class="app-main">
+    <!-- 新建 -->
+    <section id="view-input" class="view">
+      <div id="ai-banner" class="banner warn hidden">
+        <span>还没有配置模型 API Key，配置后才能使用 AI 改写。</span>
+        <button class="btn small" id="banner-open-settings">去设置</button>
+      </div>
+      <div class="card">
+        <h1 class="view-title">粘贴老师发的作业</h1>
+        <p class="muted">把老师发的整段作业（文字和图片）直接复制粘贴到下面的“老师原文”里，图片会跟着原文一起显示。点生成后直接产出可打印的 PDF。</p>
+        <div class="form-row">
+          <label class="lbl" for="input-date">日期</label>
+          <input type="date" id="input-date">
+        </div>
+        <div class="lbl-row">
+          <span class="lbl">老师原文</span>
+          <span class="lbl-actions">
+            <button type="button" id="btn-pick-images" class="btn small">＋ 选择图片</button>
+            <button type="button" id="btn-read-clipboard" class="btn small">读取剪贴板（含图片）</button>
+          </span>
+          <input type="file" id="input-image-files" accept="image/*" multiple hidden>
+        </div>
+        <div id="input-editor" class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="例如：今天我们学完了园地七……&#10;今日学习建议：&#10;1. 下发了一张词语纸，请小朋友贴在对应课文……&#10;（把老师发的整段作业直接粘贴到这里）"></div>
+        <div id="origin-hint" class="origin-hint" hidden></div>
+        <p class="muted small editor-hint">整段复制粘贴文字即可；图片可以直接拖进来，或点“＋ 选择图片”从相册/文件夹选；在钉钉里右键图片“复制图片”后 Ctrl+V 也能插到光标位置；点图片右上角 × 可移除。</p>
+        <div class="actions-row">
+          <button id="btn-generate" class="btn primary big">生成孩子版草稿</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 校对 -->
+    <section id="view-review" class="view hidden">
+      <div class="review-top card">
+        <div class="review-top-left">
+          <button class="btn ghost small" id="btn-back-input">← 新建</button>
+          <label class="inline-lbl">日期 <input type="date" id="review-date"></label>
+          <span id="save-status" class="save-status"></span>
+        </div>
+        <div class="review-top-right">
+          <button class="btn" id="btn-preview">预览任务单</button>
+          <button class="btn primary" id="btn-export">导出 PDF</button>
+        </div>
+      </div>
+
+      <div id="learned-box" class="learned-box hidden"></div>
+
+      <div class="review-grid">
+        <div class="review-col">
+          <div class="col-head">
+            <h2>任务对照</h2>
+            <button class="btn small" id="btn-add-task">＋ 添加任务</button>
+          </div>
+          <div id="task-list"></div>
+          <div class="card notes-card">
+            <label class="lbl" for="review-parent-notes">给爸爸妈妈的温馨提示</label>
+            <textarea id="review-parent-notes" rows="3" placeholder="例如：明天要带田字格本。"></textarea>
+          </div>
+        </div>
+
+        <aside class="review-col side-col">
+          <div class="card">
+            <h2>图片设置</h2>
+            <div class="mode-switch" id="image-mode-switch">
+              <label><input type="radio" name="imageMode" value="follow"> 跟着任务走</label>
+              <label><input type="radio" name="imageMode" value="pool"> 集中看图区</label>
+            </div>
+            <div id="image-list"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 历史 -->
+    <section id="view-history" class="view hidden">
+      <div class="card">
+        <h1 class="view-title">历史任务单</h1>
+        <div id="history-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 设置 -->
+  <div id="modal-settings" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>设置</h3>
+        <button class="modal-close" data-close="modal-settings">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small">模型接口兼容 OpenAI 的 /chat/completions，需要支持图片理解（多模态）。API Key 只保存在本机服务端，不会下发到页面。</p>
+        <label class="field"><span>模型接口地址（Base URL）</span><input id="set-base-url" placeholder="https://api.openai.com/v1"></label>
+        <label class="field"><span>模型名称</span><input id="set-model" placeholder="例如 gpt-4o-mini / qwen-vl-max"></label>
+        <label class="field"><span>API Key</span><input id="set-api-key" type="password" autocomplete="off" placeholder="未配置"></label>
+        <label class="field"><span>孩子姓名 / 小名（印在任务单上，可留空）</span><input id="set-child-name" maxlength="10" placeholder="例如：小满"></label>
+        <hr class="field-sep">
+        <p class="muted small">钉钉机器人（可选）：在钉钉群里把作业消息转发给机器人，自动生成 PDF 回传。需要在钉钉开发者后台创建企业内部应用、添加“机器人”能力、订阅方式选 Stream 模式。保存后立即生效（自动重连）。</p>
+        <label class="field"><span>钉钉应用 Client ID（AppKey）</span><input id="set-bot-client-id" placeholder="应用凭证页可查"></label>
+        <label class="field"><span>钉钉应用 Client Secret（AppSecret）</span><input id="set-bot-client-secret" type="password" autocomplete="off" placeholder="未配置"></label>
+        <label class="field check"><input id="set-bot-enabled" type="checkbox"><span>启动机器人（需要上面两项已配置）</span></label>
+        <div id="bot-status" class="bot-status"></div>
+        <div id="set-test-result" class="test-result hidden"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost small" id="btn-test-settings">测试连接</button>
+        <span class="spacer"></span>
+        <button class="btn" data-close="modal-settings">取消</button>
+        <button class="btn primary" id="btn-save-settings">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 裁剪 -->
+  <div id="modal-crop" class="modal hidden">
+    <div class="modal-box crop-box">
+      <div class="modal-head">
+        <h3>调整裁剪范围</h3>
+        <button class="modal-close" data-close="modal-crop">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted small">拖动黄色框移动位置，拖四个角调整大小；只保留与这项任务有关的区域。</p>
+        <div class="crop-stage">
+          <div class="crop-wrap" id="crop-wrap">
+            <img id="crop-img" alt="">
+            <div id="crop-rect" class="crop-rect">
+              <span class="handle nw" data-h="nw"></span>
+              <span class="handle ne" data-h="ne"></span>
+              <span class="handle sw" data-h="sw"></span>
+              <span class="handle se" data-h="se"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost small" id="btn-crop-reset">整张图</button>
+        <span class="spacer"></span>
+        <button class="btn" data-close="modal-crop">取消</button>
+        <button class="btn primary" id="btn-crop-save">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 预览 -->
+  <div id="modal-preview" class="modal hidden">
+    <div class="modal-box preview-box">
+      <div class="modal-head">
+        <h3>任务单预览</h3>
+        <button class="modal-close" data-close="modal-preview">×</button>
+      </div>
+      <div class="preview-frame-wrap">
+        <iframe id="preview-frame" title="任务单预览"></iframe>
+      </div>
+      <div class="modal-foot">
+        <span class="muted small">预览按 A4 排版显示，实际以导出的 PDF 为准。</span>
+        <span class="spacer"></span>
+        <button class="btn" data-close="modal-preview">关闭</button>
+        <button class="btn primary" id="btn-preview-export">导出 PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导出结果 -->
+  <div id="modal-export" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>PDF 已生成</h3>
+        <button class="modal-close" data-close="modal-export">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="export-summary" class="export-summary"></div>
+        <div id="export-warnings"></div>
+        <div id="export-fix" class="export-fix"></div>
+        <div id="export-plan" class="export-plan"></div>
+        <div class="export-actions">
+          <button type="button" id="btn-apply-plan" class="btn primary hidden">应用修改并重新导出</button>
+          <a id="export-open" class="btn primary" target="_blank" rel="noopener">打开 PDF</a>
+          <a id="export-download" class="btn" target="_blank" rel="noopener">下载 / 转发 PDF</a>
+        </div>
+        <p class="muted small">手机钉钉里可点“打开 PDF”后保存或转发，再到电脑端打开打印；电脑浏览器可直接下载打印。</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="overlay" class="overlay hidden">
+    <div class="spinner"></div>
+    <div id="overlay-text">正在处理…</div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
